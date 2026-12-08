@@ -1,0 +1,21 @@
+import numpy as np
+import pandas as pd
+import matplotlib.pylab as plt
+
+dfLoad=pd.read_csv('https://raw.githubusercontent.com/hanwoolJeong/lectureUniv/main/testData_LogisticRegression.txt', sep='\s+')
+xxRaw=np.array(dfLoad.values[:,0])
+yyRaw=np.array(dfLoad.values[:,1])
+plt.plot(xxRaw, yyRaw, 'k.')
+
+
+def sigmoid(x):
+    return 1.0/(1+np.exp(-x))
+print(sigmoid(3))
+
+xxTest=np.linspace(-10,10,101)
+plt.plot(xxTest, sigmoid(xxTest), "k-")
+plt.show()
+
+
+
+N=len()

@@ -1,0 +1,178 @@
+# -*- coding: utf-8 -*-
+"""
+Naver Stock Discussion Crawler (v2 - new API based)
+Target: Peptron (stock code: 087010)
+Period: 2023-01-01 ~ 2025-12-31
+
+2025년 7월 네이버페이 증권 종목토론방 개편 이후,
+예전 board.aspx HTML 게시판 대신 아래 API를 사용합니다:
+https://stock.naver.com/api/community/discussion/posts/by-item
+
+주의: offset 기반 페이지네이션 방식은 아직 검증 중입니다.
+"다음 페이지 offset을 어떻게 넘기는지" 실제 브라우저 Network 탭에서
+한 번 더 확인 후 이 부분을 확정해야 합니다.
+"""
+
+import time
+from datetime import datetime
+
+import requests
+import pandas as pd
+
+
+# =========================================================
+# 1) Configuration
+# =========================================================
+
+STOCK_CODE = "087010"  # Peptron
+START_DATE = datetime(2023, 1, 1)
+END_DATE = datetime(2025, 12, 31, 23, 59, 59)
+OUTPUT_FILE = "peptron_board_2023_2025.csv"
+REQUEST_DELAY_SEC = 0.3
+PAGE_SIZE = 30
+
+API_URL = "https://stock.naver.com/api/community/discussion/posts/by-item"
+
+REQUEST_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36",
+    "Referer": f"https://stock.naver.com/domestic/stock/{STOCK_CODE}/discussion",
+}
+
+session = requests.Session()
+session.headers.update(REQUEST_HEADERS)
+
+
+# =========================================================
+# 2) Fetch one page of posts from the API
+# =========================================================
+
+def fetch_posts_page(offset=None, max_retries=5):
+    """
+    Call the discussion API and return the parsed JSON.
+    offset=None fetches the first (most recent) page.
+    Retries automatically on network errors / timeouts, since this
+    crawler may run for a long time and hit occasional hiccups.
+    """
+    params = {
+        "discussionType": "domesticStock",
+        "itemCode": STOCK_CODE,
+        "isHolderOnly": "false",
+        "excludesItemNews": "false",
+        "isItemNewsOnly": "false",
+        "isCleanbotPassedOnly": "false",
+        "pageSize": PAGE_SIZE,
+    }
+    if offset is not None:
+        params["offset"] = offset
+
+    for attempt in range(1, max_retries + 1):
+        try:
+            response = session.get(API_URL, params=params, timeout=10)
+            response.raise_for_status()
+            return response.json()
+        except (requests.RequestException, ValueError) as e:
+            wait_sec = 2 * attempt
+            print(f"   ! Request failed ({e}), retrying in {wait_sec}s "
+                  f"(attempt {attempt}/{max_retries})...")
+            time.sleep(wait_sec)
+
+    raise RuntimeError("Failed to fetch a page after multiple retries.")
+
+
+# =========================================================
+# 3) Convert one raw post (dict) into our output row
+# =========================================================
+
+def parse_post(raw_post):
+    written_at = datetime.strptime(raw_post["writtenAt"], "%Y-%m-%dT%H:%M:%S")
+
+    return {
+        "date": written_at,
+        "title": raw_post.get("title", ""),
+        "content": raw_post.get("contentSwReplacedButImg", ""),
+        "author": raw_post.get("writer", {}).get("nickname", ""),
+        "views": raw_post.get("viewCount", 0),
+        "likes": raw_post.get("recommendCount", 0),
+        "dislikes": raw_post.get("notRecommendCount", 0),
+        "comment_count": raw_post.get("commentCount", 0),
+        "post_id": raw_post.get("id", ""),
+    }
+
+
+# =========================================================
+# 4) Date-range helper functions
+# =========================================================
+
+def is_within_date_range(post_date):
+    return START_DATE <= post_date <= END_DATE
+
+
+def is_older_than_start_date(post_date):
+    return post_date < START_DATE
+
+
+# =========================================================
+# 5) Main function
+# =========================================================
+
+def run_crawler():
+    print("Starting crawl...")
+
+    collected_posts = []
+    offset = None
+    page_number = 1
+
+    while True:
+        data = fetch_posts_page(offset)
+        raw_posts = data.get("posts", [])
+
+        if not raw_posts:
+            print(" -> No more posts returned, stopping.")
+            break
+
+        found_older_post = False
+
+        for raw_post in raw_posts:
+            post = parse_post(raw_post)
+
+            if is_within_date_range(post["date"]):
+                collected_posts.append(post)
+
+            if is_older_than_start_date(post["date"]):
+                found_older_post = True
+
+        print(f" - Page {page_number} done (total collected: {len(collected_posts)}, "
+              f"last date on page: {parse_post(raw_posts[-1])['date']})")
+
+        if found_older_post:
+            print(" -> Reached posts older than start date, stopping.")
+            break
+
+        # Save partial progress every 50 pages, so a crash/interruption
+        # doesn't lose everything (this crawl can take a long time).
+        if page_number % 50 == 0 and collected_posts:
+            partial_df = pd.DataFrame(collected_posts).sort_values("date").reset_index(drop=True)
+            partial_df.to_csv(OUTPUT_FILE, index=False, encoding="utf-8-sig")
+            print(f"   (progress saved: {len(partial_df)} posts so far)")
+
+        # Pagination cursor: use the last post's orderNo as the next offset.
+        # Confirmed working - dates progress steadily backward through time.
+        offset = raw_posts[-1]["orderNo"]
+        page_number += 1
+
+        time.sleep(REQUEST_DELAY_SEC)
+
+    print("Saving results to CSV...")
+    result_df = pd.DataFrame(collected_posts)
+
+    if not result_df.empty:
+        result_df = result_df.sort_values("date").reset_index(drop=True)
+
+    result_df.to_csv(OUTPUT_FILE, index=False, encoding="utf-8-sig")
+    print(f"Done! Total {len(result_df)} posts -> {OUTPUT_FILE}")
+
+    return result_df
+
+
+if __name__ == "__main__":
+    run_crawler()

@@ -1,0 +1,101 @@
+from datetime import datetime
+import time
+import pandas as pd
+import requests
+from bs4 import BeautifulSoup
+
+headers = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+        " (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+    )
+}
+
+# 목표 수집 구간
+START_DATE = datetime.strptime("2021-01-01", "%Y-%m-%d")
+END_DATE = datetime.strptime("2025-12-31", "%Y-%m-%d")
+
+all_reports = []
+page = 1
+stop_crawling = False
+
+print(f"네이버 증권 리포트 수집 시작 ({START_DATE.date()} ~ {END_DATE.date()})")
+
+while not stop_crawling:
+    url = f"https://finance.naver.com/research/company_list.naver?&page={page}"
+
+    try:
+        res = requests.get(url, headers=headers, timeout=10)
+        res.encoding = "euc-kr"
+        soup = BeautifulSoup(res.text, "html.parser")
+
+        # 네이버 리포트 메인 테이블 추출
+        table = soup.find("table", {"class": "type_1"})
+        if not table:
+            print("더 이상 페이지가 없어 종료합니다.")
+            break
+
+        rows = table.find_all("tr")
+        page_items = 0
+
+        for row in rows:
+            cols = row.find_all("td")
+            # 데이터 행 검사 (종목명, 제목, 증권사, PDF, 작성일 등 최소 5개 열)
+            if len(cols) >= 5:
+                stock_elem = cols[0].find("a")
+                title_elem = cols[1].find("a")
+
+                if not stock_elem or not title_elem:
+                    continue
+
+                stock_name = stock_elem.get_text(strip=True)
+                title = title_elem.get_text(strip=True)
+                broker = cols[2].get_text(strip=True)
+                date_str = cols[4].get_text(strip=True)  # '25.12.30' 형태
+
+                # 날짜 변환 (YY.MM.DD -> YYYY-MM-DD)
+                try:
+                    report_date = datetime.strptime("20" + date_str, "%Y.%m.%d")
+                except ValueError:
+                    continue
+
+                page_items += 1
+
+                # 2026년 데이터는 건너뛰고, 2025년 이하부터 담기 시작
+                if report_date > END_DATE:
+                    continue
+
+                # 2021-01-01보다 이전 과거로 내려가면 전체 크롤링 종료
+                if report_date < START_DATE:
+                    stop_crawling = True
+                    break
+
+                all_reports.append({
+                    "작성일": report_date.strftime("%Y-%m-%d"),
+                    "종목명": stock_name,
+                    "증권사": broker,
+                    "리포트제목": title
+                })
+
+        if page_items == 0:
+            print("마지막 데이터 페이지에 도달했습니다.")
+            break
+
+        if page % 20 == 0:
+            current_date_display = report_date.strftime("%Y-%m-%d") if 'report_date' in locals() else "확인 중"
+            print(f"[{page}페이지 진행 중] 누적 수집: {len(all_reports)}건 (현재 읽는 날짜: {current_date_display})")
+
+        page += 1
+        time.sleep(0.15)  # 최소 딜레이
+
+    except Exception as e:
+        print(f"오류 발생 ({page}페이지): {e}")
+        break
+
+# CSV 파일 저장
+df = pd.DataFrame(all_reports)
+output_name = "naver_reports_2021_2025.csv"
+df.to_csv(output_name, index=False, encoding="utf-8-sig")
+
+print(f"\n수집 완료! 총 {len(df)}건의 리포트가 '{output_name}' 파일로 저장되었습니다.")
+print(df.head(10))

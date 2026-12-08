@@ -1,0 +1,9 @@
+﻿stock_code,stage,target,error,error_type,occurred_at
+087010,comments,407488240,Failed to fetch https://apis.naver.com/commentBox/cbox/web_naver_list_json.json after multiple retries.,RuntimeError,2026-10-06 09:57:44.204
+087010,comments,407487968,Failed to fetch https://apis.naver.com/commentBox/cbox/web_naver_list_json.json after multiple retries.,RuntimeError,2026-10-06 09:58:14.525
+087010,comments,407487658,Failed to fetch https://apis.naver.com/commentBox/cbox/web_naver_list_json.json after multiple retries.,RuntimeError,2026-10-06 09:58:44.852
+087010,comments,407487649,Failed to fetch https://apis.naver.com/commentBox/cbox/web_naver_list_json.json after multiple retries.,RuntimeError,2026-10-06 09:59:22.341
+087010,comments,407487602,Failed to fetch https://apis.naver.com/commentBox/cbox/web_naver_list_json.json after multiple retries.,RuntimeError,2026-10-06 09:59:52.680
+087010,comments,407487046,Failed to fetch https://apis.naver.com/commentBox/cbox/web_naver_list_json.json after multiple retries.,RuntimeError,2026-10-06 10:00:22.999
+087010,comments,407486937,Failed to fetch https://apis.naver.com/commentBox/cbox/web_naver_list_json.json after multiple retries.,RuntimeError,2026-10-06 10:00:53.337
+087010,comments,407486778,Failed to fetch https://apis.naver.com/commentBox/cbox/web_naver_list_json.json after multiple retries.,RuntimeError,2026-10-06 11:02:41.109

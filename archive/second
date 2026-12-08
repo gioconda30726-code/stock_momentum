@@ -1,0 +1,33 @@
+for i, v in enumerate(['tic', 'tac', 'toe']): ##enumerate(): 리스트를 반복할 때, 각 원소에 자동으로 인덱스를 붙여주는 함수
+    print(i,v) ##[0 tic] [1,tac] [2, toe] 이렇게 나옴
+
+mylist=['a','b','c','d'] ## 리스트 만듦
+list(enumerate(mylist)) ##[(0,'a'), (1, 'b'),(2,'c'), (3,'d')]
+{i:j for i,j in enumerate('Gachon University is an academic institute located in South Korea.'.split())}
+## {i:j}는 딕셔너리를 만드는 것. .split()으로 각 단어를 나누고 인덱싱해서 딕셔너리로 만드는 것.
+
+
+alist=['a1', 'a2', 'a3']
+blist=['b1', 'b2','b3']
+for a, b in zip(alist, blist):
+    print(a,b)
+    
+a,b,c=zip((1,2,3), (10,20,30), (100,200,300))
+print(a,b,c)
+
+[sum(x) for x in zip((1,2,3), (10,20,30), (100, 200, 300))]
+
+for x in zip((1,2,3), (10,20,30), (100, 200, 300)):
+    print(sum(x))
+
+alist=['a1', 'a2', 'a3']
+blist=['b1', 'b2', 'b3']
+
+for i, (a,b) in enumerate(zip(alist, blist)):
+    print(i, a, b)
+
+alist=['a1', 'a2', 'a3']
+blist=['b1', 'b2', 'b3']
+list=[(i, a, b) for i, (a,b) in enumerate(zip(alist, blist))]
+zip(list)
+list

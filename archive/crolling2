@@ -1,0 +1,149 @@
+# -*- coding: utf-8 -*-
+"""
+Peptron 게시판 데이터 보완 스크립트
+- 이미 크롤링된 peptron_board_2023_2025.csv를 읽어서
+- views/likes/dislikes/comment_count를 실제 값으로 채워넣는다.
+
+이유: 목록 API(by-item) 응답에는 조회수/추천/댓글수가 항상 0으로 나오고,
+실제 값은 별도의 두 API에서 postId를 묶어서(batch) 요청해야 얻을 수 있음:
+  - https://stock.naver.com/api/community/discussion/posts/reactions
+  - https://stock.naver.com/api/community/discussion/posts/comment-counts
+"""
+
+import time
+
+import requests
+import pandas as pd
+
+
+# =========================================================
+# 1) 설정
+# =========================================================
+
+INPUT_FILE = "peptron_board_2023_2025.csv"
+OUTPUT_FILE = "peptron_board_2023_2025_enriched.csv"
+
+REACTIONS_URL = "https://stock.naver.com/api/community/discussion/posts/reactions"
+COMMENT_COUNTS_URL = "https://stock.naver.com/api/community/discussion/posts/comment-counts"
+
+BATCH_SIZE = 50          # 한 번 요청에 묶어서 보낼 postId 개수
+REQUEST_DELAY_SEC = 0.3
+
+REQUEST_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0 Safari/537.36",
+    "Referer": "https://stock.naver.com/domestic/stock/087010/discussion",
+}
+
+session = requests.Session()
+session.headers.update(REQUEST_HEADERS)
+
+
+# =========================================================
+# 2) 공용 요청 함수 (재시도 포함)
+# =========================================================
+
+def fetch_json_with_retry(url, params, max_retries=5):
+    for attempt in range(1, max_retries + 1):
+        try:
+            response = session.get(url, params=params, timeout=10)
+            response.raise_for_status()
+            return response.json()
+        except (requests.RequestException, ValueError) as e:
+            wait_sec = 2 * attempt
+            print(f"   ! Request failed ({e}), retrying in {wait_sec}s "
+                  f"(attempt {attempt}/{max_retries})...")
+            time.sleep(wait_sec)
+
+    raise RuntimeError(f"Failed to fetch {url} after multiple retries.")
+
+
+# =========================================================
+# 3) 배치 단위로 reactions / comment-counts 가져오기
+# =========================================================
+
+def chunked(items, size):
+    """리스트를 size개씩 잘라서 순서대로 반환."""
+    for i in range(0, len(items), size):
+        yield items[i:i + size]
+
+
+def fetch_reactions_map(post_ids):
+    """postId -> {viewCount, recommendCount, notRecommendCount} 딕셔너리 생성."""
+    result = {}
+    batches = list(chunked(post_ids, BATCH_SIZE))
+
+    for i, batch in enumerate(batches, start=1):
+        ids_param = ",".join(str(pid) for pid in batch)
+        data = fetch_json_with_retry(REACTIONS_URL, {"postIds": ids_param})
+
+        for item in data:
+            result[str(item["postId"])] = {
+                "views": item.get("viewCount", 0),
+                "likes": item.get("recommendCount", 0),
+                "dislikes": item.get("notRecommendCount", 0),
+            }
+
+        print(f" - reactions batch {i}/{len(batches)} done "
+              f"({len(result)} posts so far)")
+        time.sleep(REQUEST_DELAY_SEC)
+
+    return result
+
+
+def fetch_comment_counts_map(post_ids):
+    """postId -> commentCount 딕셔너리 생성."""
+    result = {}
+    batches = list(chunked(post_ids, BATCH_SIZE))
+
+    for i, batch in enumerate(batches, start=1):
+        ids_param = ",".join(str(pid) for pid in batch)
+        data = fetch_json_with_retry(COMMENT_COUNTS_URL, {"postIds": ids_param})
+
+        for item in data.get("commentCounts", []):
+            result[str(item["postId"])] = item.get("commentCount", 0)
+
+        print(f" - comment-counts batch {i}/{len(batches)} done "
+              f"({len(result)} posts so far)")
+        time.sleep(REQUEST_DELAY_SEC)
+
+    return result
+
+
+# =========================================================
+# 4) 메인 실행
+# =========================================================
+
+def run():
+    print("Step 1: Loading existing CSV...")
+    df = pd.read_csv(INPUT_FILE)
+    print(f" -> {len(df)} rows loaded.")
+
+    post_ids = df["post_id"].astype(str).tolist()
+
+    print("Step 2: Fetching reactions (views/likes/dislikes)...")
+    reactions_map = fetch_reactions_map(post_ids)
+
+    print("Step 3: Fetching comment counts...")
+    comment_counts_map = fetch_comment_counts_map(post_ids)
+
+    print("Step 4: Merging into DataFrame...")
+
+    def get_reaction_field(post_id, field):
+        return reactions_map.get(str(post_id), {}).get(field, 0)
+
+    df["views"] = df["post_id"].apply(lambda pid: get_reaction_field(pid, "views"))
+    df["likes"] = df["post_id"].apply(lambda pid: get_reaction_field(pid, "likes"))
+    df["dislikes"] = df["post_id"].apply(lambda pid: get_reaction_field(pid, "dislikes"))
+    df["comment_count"] = df["post_id"].apply(
+        lambda pid: comment_counts_map.get(str(pid), 0)
+    )
+
+    print("Step 5: Saving enriched CSV...")
+    df.to_csv(OUTPUT_FILE, index=False, encoding="utf-8-sig")
+    print(f"Done! Saved to {OUTPUT_FILE}")
+
+    return df
+
+
+if __name__ == "__main__":
+    run()
